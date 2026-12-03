@@ -41,6 +41,25 @@ module FEEL
     end
 
     describe :filter_expression do
+      it "returns null for a numeric index into an empty list" do
+        _(evaluate("[][1]")).must_be_nil
+        _(evaluate("[][-1]")).must_be_nil
+        _(evaluate("[][0]")).must_be_nil
+        _(evaluate("xs[i]", xs: [], i: 1)).must_be_nil
+        _(evaluate("xs[i + 1]", xs: [], i: 0)).must_be_nil
+        _(evaluate("response.body.records[1] = null", response: { body: { records: [] } })).must_equal true
+      end
+
+      it "returns an empty list without invoking a predicate for a missing item" do
+        calls = []
+        predicate = ->(item) { calls << item; true }
+        _(evaluate("[][predicate(item)]", predicate: predicate)).must_equal []
+        _(calls).must_be_empty
+        _(evaluate("xs[i]", xs: [], i: true)).must_equal []
+        _(FEEL.evaluate("[][price > 0]", strict: true)).must_equal []
+        _(FEEL.evaluate("[][active]", strict: true)).must_equal []
+      end
+
       it "should filter a list of contexts from variables" do
         orders = [{ id: 1, total: 50 }, { id: 2, total: 150 }, { id: 3, total: 250 }]
         _(evaluate("orders[total > 100].id", orders: orders)).must_equal [2, 3]

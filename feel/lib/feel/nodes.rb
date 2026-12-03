@@ -935,7 +935,7 @@ module FEEL
     def apply(list, context)
       # not a singleton list, as feel-scala does (the DMN TCK expects one)
       return list_expected(list) unless list.is_a?(Array)
-      return [] if list.empty?
+      return empty_list_result(context) if list.empty?
 
       first = evaluate_for(list.first, context)
       return item_at(list, first) if first.is_a?(Numeric)
@@ -948,6 +948,22 @@ module FEEL
     end
 
     private
+
+    def empty_list_result(context)
+      # An empty list has no position and no item on which to run a predicate.
+      # A variable or a computed index can still resolve to a number in the outer scope.
+      case @selector_type ||= filter_expression.to_ast.fetch(:type)
+      when "number"
+        nil
+      when "name", "path", "arithmetic", "negation", "if", "filter", "input"
+        # A missing name can be a field of the item that a filter would have visited.
+        index = Diagnostics.evaluating(strict: false) { filter_expression.compiled.call(context) }
+        index.is_a?(Numeric) ? nil : []
+      else
+        # Comparisons and direct function calls run once per item, as in feel-scala.
+        []
+      end
+    end
 
     def evaluate_for(item, context)
       locals = item.is_a?(Hash) ? item.to_h.transform_keys(&:to_s) : {}
