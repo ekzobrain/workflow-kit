@@ -33,8 +33,13 @@
       </bpmn:boundaryEvent>
       <bpmn:sequenceFlow id="gb" sourceRef="OnInnerError" targetRef="Caught" />
       <bpmn:endEvent id="Caught"><bpmn:incoming>gb</bpmn:incoming></bpmn:endEvent>
-      <bpmn:sequenceFlow id="g2" sourceRef="Inner" targetRef="OuterEnd" />
-      <bpmn:endEvent id="OuterEnd"><bpmn:incoming>g2</bpmn:incoming></bpmn:endEvent>
+      <bpmn:sequenceFlow id="g2" sourceRef="Inner" targetRef="AfterInner" />
+      <bpmn:userTask id="AfterInner">
+        <bpmn:incoming>g2</bpmn:incoming>
+        <bpmn:outgoing>g3</bpmn:outgoing>
+      </bpmn:userTask>
+      <bpmn:sequenceFlow id="g3" sourceRef="AfterInner" targetRef="OuterEnd" />
+      <bpmn:endEvent id="OuterEnd"><bpmn:incoming>g3</bpmn:incoming></bpmn:endEvent>
     </bpmn:subProcess>
     <bpmn:sequenceFlow id="f2" sourceRef="Outer" targetRef="End" />
     <bpmn:endEvent id="End"><bpmn:incoming>f2</bpmn:incoming></bpmn:endEvent>

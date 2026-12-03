@@ -343,8 +343,14 @@ module BPMN
       # not take the activity's outgoing flows (the body owns those).
       return self.end(true) if multi_instance_instance
 
-      step.leave(self) if step.is_a?(BPMN::SubProcess) || step.is_a?(BPMN::CallActivity)
-      self.end(true)
+      if step.is_a?(BPMN::SubProcess) || step.is_a?(BPMN::CallActivity)
+        step.leave(self)
+        # leave has ended this activity. An outgoing flow continues in the
+        # parent scope; only a terminal activity reports the end of this path.
+        parent&.has_ended(self) if tokens_out.empty?
+      else
+        self.end(true)
+      end
     end
 
     def attached_to

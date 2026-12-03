@@ -33,11 +33,19 @@ module BPMN
       _(outer.element_by_id("Inner").extension_elements.properties).must_equal("note" => "kept")
     end
 
-    it "runs through both levels" do
+    it "keeps the enclosing scope active while the successor of a sub-process waits" do
       execution = context.start(process_id: "Nested")
+      outer_execution = execution.child_by_step_id("Outer")
+      task = outer_execution.child_by_step_id("AfterInner")
 
-      _(execution.child_by_step_id("Outer").completed?).must_equal true
-      _(execution.child_by_step_id("Outer").child_by_step_id("Inner").completed?).must_equal true
+      _(outer_execution.child_by_step_id("Inner").completed?).must_equal true
+      _(task.waiting?).must_equal true
+      _(outer_execution.ended?).must_equal false
+      _(execution.ended?).must_equal false
+
+      task.signal
+      _(outer_execution.completed?).must_equal true
+      _(execution.child_by_step_id("End").completed?).must_equal true
       _(execution.completed?).must_equal true
     end
 
@@ -49,6 +57,17 @@ module BPMN
       _(outer_execution.child_by_step_id("EOnInnerError").ended?).must_equal true
       _(outer_execution.child_by_step_id("ECaught")).wont_be_nil
       _(outer_execution.child_by_step_id("ENormal")).must_be_nil
+      _(execution.completed?).must_equal true
+    end
+
+    it "completes the process when the outer sub-process has no outgoing flow" do
+      outer.outgoing.clear
+      execution = context.start(process_id: "Nested")
+      outer_execution = execution.child_by_step_id("Outer")
+
+      outer_execution.child_by_step_id("AfterInner").signal
+
+      _(outer_execution.completed?).must_equal true
       _(execution.completed?).must_equal true
     end
   end
