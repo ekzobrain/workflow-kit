@@ -98,6 +98,10 @@ module BPMN
 
     def execute(execution)
       if execution.step.is_throwing?
+        # A host may take ownership of publication (for example to buffer it).
+        # A handled throw has exactly one delivery path.
+        return if BPMN.config.message_publisher&.call(execution, message)
+
         execution.throw_message(message_name)
       else
         execution.message_names.push message_name

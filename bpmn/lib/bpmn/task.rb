@@ -32,6 +32,16 @@ module BPMN
     end
   end
 
+  class ReceiveTask < Task
+    attr_reader :message_ref
+    attr_accessor :message
+
+    def initialize(attributes = {})
+      super(attributes)
+      @message_ref = attributes[:message_ref]
+    end
+  end
+
   class UserTask < Task
 
     def form_key

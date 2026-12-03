@@ -225,9 +225,13 @@ module BPMN
     end
 
     def throw_message(message_name, variables: {})
-      waiting_children.each do |child|
+      # An event throws in its enclosing scope. Direct calls on a process or
+      # subprocess execution already address that scope.
+      scope = step.is_a?(BPMN::Event) && step.is_throwing? ? parent : self
+      scope.waiting_children.each do |child|
         step = child.step
-        if step.is_a?(BPMN::Event) && step.message_event_definitions.any? { |message_event_definition| message_event_definition.message_name == message_name }
+        if (step.is_a?(BPMN::ReceiveTask) && step.message.name == message_name) ||
+           (step.is_a?(BPMN::Event) && step.message_event_definitions.any? { |definition| definition.message_name == message_name })
           child.signal(variables)
           break
         end

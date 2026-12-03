@@ -2,7 +2,7 @@
 
 module BPMN
   class Configuration
-    attr_accessor :services, :listener
+    attr_accessor :services, :listener, :message_publisher
 
     def initialize
       @services = HashWithIndifferentAccess.new

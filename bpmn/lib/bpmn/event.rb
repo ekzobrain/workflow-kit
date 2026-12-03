@@ -114,6 +114,10 @@ module BPMN
       event_definitions.find { |ed| ed.is_a?(ErrorEventDefinition) }
     end
 
+    def message
+      message_event_definitions.first&.message
+    end
+
     def message_event_definitions
       event_definitions.select { |ed| ed.is_a?(MessageEventDefinition) }
     end

@@ -24,6 +24,7 @@ module BPMN
       @intermediate_throw_events = Array.wrap(attributes[:intermediate_throw_event]).map { |ite| IntermediateThrowEvent.new(ite) }
       @boundary_events = Array.wrap(attributes[:boundary_event]).map { |be| BoundaryEvent.new(be) }
       @tasks = Array.wrap(attributes[:task]).map { |t| Task.new(t) }
+      @receive_tasks = Array.wrap(attributes[:receive_task]).map { |task| ReceiveTask.new(task) }
       @user_tasks = Array.wrap(attributes[:user_task]).map { |ut| UserTask.new(ut) }
       @service_tasks = Array.wrap(attributes[:service_task]).map { |st| ServiceTask.new(st) }
       @script_tasks = Array.wrap(attributes[:script_task]).map { |st| ScriptTask.new(st) }
@@ -46,6 +47,7 @@ module BPMN
         elements.merge!(intermediate_throw_events.index_by(&:id))
         elements.merge!(boundary_events.index_by(&:id))
         elements.merge!(tasks.index_by(&:id))
+        elements.merge!(receive_tasks.index_by(&:id))
         elements.merge!(user_tasks.index_by(&:id))
         elements.merge!(service_tasks.index_by(&:id))
         elements.merge!(script_tasks.index_by(&:id))
@@ -89,6 +91,11 @@ module BPMN
               element.attached_to = host_element
             end
 
+          end
+
+          if element.is_a?(ReceiveTask)
+            element.message = definitions.message_by_id(element.message_ref)
+            raise InvalidDefinitionError, "receive task #{element.id.inspect} references an unknown message #{element.message_ref.inspect}" unless element.message
           end
 
           if element.is_a?(Gateway)
@@ -146,7 +153,7 @@ module BPMN
       parts << "@parent=#{parent.inspect}" if parent
       event_attrs = (start_events + intermediate_catch_events + intermediate_throw_events + boundary_events + end_events).compact
       parts << "@events=#{event_attrs.inspect}" unless event_attrs.blank?
-      activity_attrs = (tasks + user_tasks + service_tasks + script_tasks + business_rule_tasks + call_activities).compact
+      activity_attrs = (tasks + receive_tasks + user_tasks + service_tasks + script_tasks + business_rule_tasks + call_activities).compact
       parts << "@activities=#{activity_attrs.inspect}" unless activity_attrs.blank?
       gateway_attrs = (exclusive_gateways + parallel_gateways + inclusive_gateways + event_based_gateways).compact
       parts << "@gateways=#{gateway_attrs.inspect}" unless gateway_attrs.blank?
