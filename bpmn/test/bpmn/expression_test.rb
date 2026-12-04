@@ -82,6 +82,19 @@ module BPMN
         _(review.expression("zeebe:assignmentDefinition assignee", "john").evaluate).must_equal "john"
       end
 
+      it "should evaluate the lines following FEEL line comments in a sequence flow condition" do
+        condition = <<~FEEL
+          =// orders over ten require review
+          total > 10 // unless already approved
+          and approved = false
+        FEEL
+        flow = BPMN.new(process_xml(condition: condition)).element_by_id("Flow_High")
+
+        _(flow.condition_expression.evaluate(total: 11, approved: false)).must_equal true
+        _(flow.condition_expression.evaluate(total: 10, approved: false)).must_equal false
+        _(flow.condition_expression.evaluate(total: 11, approved: true)).must_equal false
+      end
+
       it "should compile the expressions once" do
         flow = BPMN.new(process_xml).element_by_id("Flow_High")
         _(flow.condition_expression).must_be_same_as flow.condition_expression

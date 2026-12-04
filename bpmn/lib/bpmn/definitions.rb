@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "stringio"
+
 module BPMN
   class Definitions
     include ActiveModel::Model
@@ -12,13 +14,11 @@ module BPMN
     attr_reader :messages, :signals, :errors, :escalations, :item_definitions, :processes
 
     def self.from_xml(xml)
-      XmlHasher.configure do |config|
-        config.snakecase = true
-        config.ignore_namespaces = true
-        config.string_keys = false
-      end
-      hash = XmlHasher.parse(xml)
-      Definitions.new(hash[:definitions].except(:bpmn_diagram)).tap do |definitions|
+      handler = XmlHasher::Handler.new(snakecase: true, ignore_namespaces: true, string_keys: false)
+      xml = StringIO.new(xml) unless xml.respond_to?(:read) || xml.respond_to?(:readpartial)
+      # FEEL line comments end at a newline. Keep it when reading XML element text.
+      Ox.sax_parse(handler, xml, skip: :skip_return)
+      Definitions.new(handler.to_hash[:definitions].except(:bpmn_diagram)).tap do |definitions|
         definitions.processes.each do |process|
           process.wire_references(definitions)
         end
