@@ -142,6 +142,17 @@ module BPMN
       start_events.find { |se| se.event_definitions.empty? }
     end
 
+    # BPMN 2.0.2 sections 10.5.2 and 10.5.3 apply at each nesting level.
+    # Check on deployment so older definitions can still be restored and run.
+    def validate_start_and_end_events!
+      if start_events.any? && end_events.empty?
+        raise InvalidDefinitionError, "Process scope #{id.inspect} has a start event but no end event"
+      elsif end_events.any? && start_events.empty?
+        raise InvalidDefinitionError, "Process scope #{id.inspect} has an end event but no start event"
+      end
+      (sub_processes + ad_hoc_sub_processes).each(&:validate_start_and_end_events!)
+    end
+
     def execute(execution)
       start_event = execution.start_event_id ? element_by_id(execution.start_event_id) : default_start_event
       raise ExecutionError.new("Process must have at least one start event.") if start_event.blank?

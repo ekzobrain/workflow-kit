@@ -25,9 +25,11 @@ module BPMN
         @event_definitions.push EscalationEventDefinition.new(esed)
       end if attributes[:escalation_event_definition].present?
 
-      Array.wrap(attributes[:terminate_event_definition]).each do |ted|
-        @event_definitions.push TerminateEventDefinition.new(ted)
-      end if attributes[:terminate_event_definition].present?
+      if attributes.key?(:terminate_event_definition)
+        Array.wrap(attributes[:terminate_event_definition].presence || {}).each do |definition|
+          @event_definitions.push TerminateEventDefinition.new(definition)
+        end
+      end
 
       Array.wrap(attributes[:timer_event_definition]).each do |ted|
         @event_definitions.push TimerEventDefinition.new(ted)
@@ -175,8 +177,8 @@ module BPMN
     def throw_link(execution)
       scope = execution.parent.step
       target = scope.intermediate_catch_events.find { |event| event.is_link? && event.link_name == link_name }
-      execution.parent.execute_step(target) if target
       execution.end(false)
+      execution.parent.execute_step(target) if target
     end
   end
 
@@ -240,7 +242,7 @@ module BPMN
       # that terminated this scope — it has already left via the boundary path.
       return if execution.ended?
 
-      execution.end(true)
+      execution.end_path
     end
   end
 end

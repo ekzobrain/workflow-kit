@@ -256,10 +256,10 @@ module BPMN
       describe :end_none do
         before { task_a.signal }
 
-        it "should complete the process normally" do
-          _(execution.completed?).must_equal true
+        it "consumes its token and leaves the parallel task running" do
+          _(execution.ended?).must_equal false
           _(task_a.ended?).must_equal true
-          _(task_b.terminated?).must_equal true
+          _(task_b.waiting?).must_equal true
           _(end_none_event.completed?).must_equal true
           _(end_terminated_event).must_be_nil
         end

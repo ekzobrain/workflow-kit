@@ -33,6 +33,7 @@ module BPMN
       # instead of taking the activity's outgoing flows (the body takes them once
       # all instances are done).
       return execution.end(true) if execution.multi_instance_instance
+      return execution.end_path if outgoing.empty?
 
       execution.end(false)
       execution.take_all(outgoing_flows(execution))

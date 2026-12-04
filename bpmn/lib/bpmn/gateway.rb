@@ -53,10 +53,22 @@ module BPMN
   end
 
   class ExclusiveGateway < Gateway
-    # RULE: Only one flow is taken
-    def outgoing_flows(step_execution)
-      flows = super
-      return [flows.first]
+    # Each arriving token continues independently through an exclusive merge.
+    def execute(execution)
+      return execution.end_path if outgoing.empty?
+
+      flow = outgoing_flows(execution).first
+      # Keep the token here so the host can report the incident and retry
+      # the decision after the variables change. Other paths can still run.
+      return execution.wait(reason: "no_matching_sequence_flow") unless flow
+
+      execution.end
+      execution.take(flow)
+    end
+
+    def outgoing_flows(execution)
+      flow = outgoing.find { |candidate| candidate != default && candidate.evaluate(execution) } || default
+      Array.wrap(flow)
     end
   end
 
@@ -74,9 +86,17 @@ module BPMN
     # RULE: when an event created from an event gateway is caught,
     # all other waiting events must be canceled.
     #
-    def cancel_waiting_events(execution)
-      execution.targets.each do |target_execution|
-        target_execution.terminate unless target_execution.ended?
+    def cancel_waiting_events(winner)
+      flow_ids = outgoing.map(&:id)
+      winner.parent.waiting_children.each do |candidate|
+        next if candidate == winner
+
+        same_activation = if winner.event_gateway_id || candidate.event_gateway_id
+          winner.event_gateway_id == candidate.event_gateway_id
+        else
+          (candidate.tokens_in & flow_ids).any?
+        end
+        candidate.terminate if same_activation
       end
     end
   end

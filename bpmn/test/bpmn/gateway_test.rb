@@ -31,6 +31,41 @@ module BPMN
       let(:end_not_ok) { execution.child_by_step_id("EndNotOK") }
       let(:end_default) { execution.child_by_step_id("EndDefault") }
 
+      it "finishes each path at a terminal merge and leaves its scope after the last path" do
+        xml = fixture_source("terminal_gateway.bpmn")
+        root = BPMN.new(xml).start
+        scope = root.child_by_step_id("Scope")
+        _(scope.child_by_step_id("Done").completed?).must_equal true
+        _(scope.child_by_step_id("Task").waiting?).must_equal true
+        _(scope.ended?).must_equal false
+        _(root.child_by_step_id("After")).must_be_nil
+
+        root = BPMN.restore(xml, execution_state: root.serialize)
+        scope = root.child_by_step_id("Scope")
+        scope.child_by_step_id("Task").signal({record_id: "created"})
+        _(scope.children_by_step_id("Done").count(&:completed?)).must_equal 2
+        _(scope.completed?).must_equal true
+        _(root.children_by_step_id("After").size).must_equal 1
+        _(root.child_by_step_id("After").scope_variables["record_id"]).must_equal "created"
+        root.child_by_step_id("After").signal
+        _(root.completed?).must_equal true
+      end
+
+      it "waits at an unmatched decision and reevaluates it with the current variables" do
+        gateway = context.element_by_id("ExclusiveGateway")
+        gateway.outgoing.delete(gateway.default)
+        gateway.default = nil
+        root = context.start(variables: {action: "unknown"})
+        decision = root.child_by_step_id("ExclusiveGateway")
+        _(decision.waiting?).must_equal true
+        _(decision.wait_reason).must_equal "no_matching_sequence_flow"
+        _(decision.tokens_out).must_be_empty
+        root.variables["action"] = "ok"
+        decision.continue
+        _(decision.wait_reason).must_be_nil
+        _(root.child_by_step_id("EndOK").completed?).must_equal true
+      end
+
       describe :happy_path do
         before { @execution = context.start(variables: { action: "ok" }) }
 
@@ -149,13 +184,38 @@ module BPMN
         _(timer_event.ended?).must_equal false
       end
 
+      it "cancels only catches from the winning gateway activation after restore" do
+        execution.execute_step(gateway.step)
+        root = BPMN.restore(sources, execution_state: execution.serialize)
+        messages = root.children_by_step_id("MessageEvent")
+        timers = root.children_by_step_id("TimerEvent")
+
+        messages.first.signal
+        _(timers.first.terminated?).must_equal true
+        _(timers.last.waiting?).must_equal true
+        _(root.ended?).must_equal false
+        timers.last.signal
+        _(messages.last.terminated?).must_equal true
+        _(root.completed?).must_equal true
+      end
+
+      it "recognizes competing catches in a snapshot saved before gateway activation ids" do
+        state = JSON.parse(execution.serialize)
+        state.fetch("children").each { |child| child.delete("event_gateway_id") }
+        root = BPMN.restore(sources, execution_state: state)
+        root.child_by_step_id("TimerEvent").signal
+
+        _(root.child_by_step_id("MessageEvent").terminated?).must_equal true
+        _(root.completed?).must_equal true
+      end
+
       describe :event_occurs do
         before { message_event.signal }
 
         it "should complete the process" do
           _(execution.ended?).must_equal true
           _(message_event.ended?).must_equal true
-          # _(timer_event.terminated?).must_equal true
+          _(timer_event.terminated?).must_equal true
           _(end_message.ended?).must_equal true
           _(end_timer).must_be_nil
         end

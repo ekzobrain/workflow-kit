@@ -5,6 +5,7 @@ module BPMN
     attr_accessor :id, :status, :started_at, :ended_at, :variables, :local_variables, :tokens_in, :tokens_out, :start_event_id, :timer_expires_at, :message_names, :error_names, :escalation_names, :condition
     attr_accessor :step, :parent, :children, :context, :attached_to_id
     attr_accessor :multi_instance_instance, :multi_instance_index, :multi_instance_items
+    attr_accessor :wait_reason, :event_gateway_id
 
     delegate :print, to: :printer
 
@@ -92,9 +93,16 @@ module BPMN
       steps.each { |step| execute_step(step) }
     end
 
-    def execute_step(step, attached_to: nil, sequence_flow: nil)
-      child_execution = children.find { |child| child.step.id == step.id && !child.ended? }
-      child_execution = Execution.new(context: context, step: step, parent: self, attached_to_id: attached_to&.id).tap { |ce| children.push ce } unless child_execution
+    def execute_step(step, attached_to: nil, sequence_flow: nil, event_gateway_id: nil)
+      # A blocked exclusive decision belongs to its incoming token. A second
+      # arrival must make its own decision even while the first is waiting.
+      unless step.is_a?(ExclusiveGateway) || event_gateway_id
+        child_execution = children.find { |child| child.step.id == step.id && !child.ended? }
+      end
+      unless child_execution
+        child_execution = Execution.new(context: context, step: step, parent: self, attached_to_id: attached_to&.id, event_gateway_id: event_gateway_id)
+        children.push(child_execution)
+      end
       child_execution.tokens_in += [sequence_flow.id] if sequence_flow
       child_execution.start
     end
@@ -141,19 +149,22 @@ module BPMN
         finish_multi_instance
       elsif step.multi_instance.sequential?
         @multi_instance_items = items
-        spawn_multi_instance(items.first, 0)
+        build_multi_instance(items.first, 0).start
       else
-        items.each_with_index { |item, index| spawn_multi_instance(item, index) }
+        # A subprocess can reach its end synchronously. Its body must already
+        # know about the other instances before the first one can finish.
+        instances = items.map.with_index { |item, index| build_multi_instance(item, index) }
+        instances.each { |instance| instance.start unless instance.ended? }
       end
     end
 
-    def spawn_multi_instance(item, index)
+    def build_multi_instance(item, index)
       instance = Execution.new(context: context, step: step, parent: self, multi_instance_instance: true, multi_instance_index: index)
       # The loop's input element is a LOCAL variable of the instance (like an input
       # mapping) — visible to the instance, not propagated up.
       instance.local_variables[step.multi_instance.input_element] = item if step.multi_instance.input_element.present?
       children.push(instance)
-      instance.start
+      instance
     end
 
     # Called (via has_ended) when one of the body's instances completes.
@@ -162,7 +173,7 @@ module BPMN
         finish_multi_instance
       elsif step.multi_instance.sequential?
         next_index = multi_instance_instances.length
-        spawn_multi_instance(@multi_instance_items[next_index], next_index)
+        build_multi_instance(@multi_instance_items[next_index], next_index).start
       end
     end
 
@@ -186,7 +197,8 @@ module BPMN
       step.leave(self)
     end
 
-    def wait
+    def wait(reason: nil)
+      @wait_reason = reason
       @status = "waiting"
       context.notify_listener(:execution_waited, execution: self)
     end
@@ -197,6 +209,7 @@ module BPMN
     end
 
     def end(notify_parent = false)
+      @wait_reason = nil
       @status = "completed" unless status == "terminated"
       propagate_variables
       @ended_at = Time.zone.now
@@ -206,8 +219,25 @@ module BPMN
       parent.has_ended(self) if parent && notify_parent
     end
 
+    # A normal or implicit end consumes one path. A fork may still have siblings to
+    # start even when every child currently in the scope has already ended.
+    def end_path
+      self.end
+      parent.has_ended(self) if parent && !parent.ended? && parent.children.all?(&:path_ended?)
+    end
+
+    def path_ended?
+      ended? && !@pending_outgoing
+    end
+
     def take_all(sequence_flows)
-      sequence_flows.each { |sequence_flow| take(sequence_flow) }
+      sequence_flows.each_with_index do |sequence_flow, index|
+        break if parent.ended?
+        @pending_outgoing = index + 1 < sequence_flows.size
+        take(sequence_flow)
+      end
+    ensure
+      @pending_outgoing = false
     end
 
     def take(sequence_flow)
@@ -215,12 +245,17 @@ module BPMN
       tokens_out.push sequence_flow.id
       tokens_out.uniq!
       context.notify_listener(:flow_taken, execution: self, sequence_flow: sequence_flow)
-      parent.execute_step(to_step, sequence_flow: sequence_flow)
+      gateway_id = id if step.is_a?(EventBasedGateway)
+      parent.execute_step(to_step, sequence_flow: sequence_flow, event_gateway_id: gateway_id)
     end
 
     def signal(result = nil)
       @variables.merge!(result_to_variables(result)) if result.present?
       raise ExecutionError.new("Cannot signal a step execution that has ended.") if ended?
+      # For snapshots created before event_gateway_id, the incoming flow
+      # still identifies the gateway that opened the waiting catches.
+      event_flow = step.incoming.find { |flow| flow.source.is_a?(EventBasedGateway) && tokens_in.include?(flow.id) }
+      event_flow.source.cancel_waiting_events(self) if event_flow
       step.signal(self)
     end
 
@@ -349,9 +384,6 @@ module BPMN
 
       if step.is_a?(BPMN::SubProcess) || step.is_a?(BPMN::CallActivity)
         step.leave(self)
-        # leave has ended this activity. An outgoing flow continues in the
-        # parent scope; only a terminal activity reports the end of this path.
-        parent&.has_ended(self) if tokens_out.empty?
       else
         self.end(true)
       end
@@ -400,7 +432,9 @@ module BPMN
         step_id: step&.id,
         step_type: step&.class&.name&.demodulize,
         attached_to_id: attached_to_id,
+        event_gateway_id: event_gateway_id,
         status: status,
+        wait_reason: wait_reason,
         started_at: started_at,
         ended_at: ended_at,
         variables: FEEL.serialize(variables),

@@ -145,7 +145,18 @@ module BPMN
   class TerminateEventDefinition < EventDefinition
 
     def execute(execution)
-      execution.parent&.terminate
+      scope = execution.parent
+      return unless scope
+
+      execution.end
+      if scope.parent
+        # A terminate end finishes the embedded scope and takes its outgoing
+        # flow. Interrupt its other tokens before evaluating output mappings.
+        scope.children.each { |child| child.terminate unless child.ended? }
+        scope.has_ended(execution)
+      else
+        scope.terminate
+      end
     end
   end
 

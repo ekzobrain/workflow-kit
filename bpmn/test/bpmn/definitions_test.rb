@@ -4,6 +4,27 @@ require "test_helper"
 
 module BPMN
   describe Definitions do
+    describe "deployment validation" do
+      it "requires an end event in the same scope as a start event" do
+        process = BPMN.new(fixture_source("terminal_gateway.bpmn")).default_process
+        error = assert_raises(InvalidDefinitionError) { process.validate_start_and_end_events! }
+        _(error.message).must_include '"Scope"'
+        process.element_by_id("Scope").start_events.clear
+        process.validate_start_and_end_events!
+
+        process.end_events.clear
+        error = assert_raises(InvalidDefinitionError) { process.validate_start_and_end_events! }
+        _(error.message).must_include '"TerminalGateway"'
+      end
+
+      it "requires a start event in a scope with an end event" do
+        process = BPMN.new(fixture_source("hello_world.bpmn")).default_process
+        process.start_events.clear
+        error = assert_raises(InvalidDefinitionError) { process.validate_start_and_end_events! }
+        _(error.message).must_include "has an end event but no start event"
+      end
+    end
+
     describe :from_xml do
       describe :hello_world do
         let(:xml) { fixture_source("hello_world.bpmn") }

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="http://bpmn.io/schema/bpmn">
+  <bpmn:process id="TerminalGateway" isExecutable="true">
+    <bpmn:startEvent id="Start"><bpmn:outgoing>Enter</bpmn:outgoing></bpmn:startEvent>
+    <bpmn:sequenceFlow id="Enter" sourceRef="Start" targetRef="Scope"/>
+    <bpmn:subProcess id="Scope">
+      <bpmn:incoming>Enter</bpmn:incoming><bpmn:outgoing>Continue</bpmn:outgoing>
+      <bpmn:startEvent id="Begin"><bpmn:outgoing>Fork</bpmn:outgoing></bpmn:startEvent>
+      <bpmn:sequenceFlow id="Fork" sourceRef="Begin" targetRef="Split"/>
+      <bpmn:parallelGateway id="Split">
+        <bpmn:incoming>Fork</bpmn:incoming>
+        <bpmn:outgoing>Direct</bpmn:outgoing><bpmn:outgoing>Review</bpmn:outgoing>
+      </bpmn:parallelGateway>
+      <bpmn:sequenceFlow id="Direct" sourceRef="Split" targetRef="Done"/>
+      <bpmn:sequenceFlow id="Review" sourceRef="Split" targetRef="Task"/>
+      <bpmn:userTask id="Task"><bpmn:incoming>Review</bpmn:incoming><bpmn:outgoing>Reviewed</bpmn:outgoing></bpmn:userTask>
+      <bpmn:sequenceFlow id="Reviewed" sourceRef="Task" targetRef="Done"/>
+      <bpmn:exclusiveGateway id="Done"><bpmn:incoming>Direct</bpmn:incoming><bpmn:incoming>Reviewed</bpmn:incoming></bpmn:exclusiveGateway>
+    </bpmn:subProcess>
+    <bpmn:sequenceFlow id="Continue" sourceRef="Scope" targetRef="After"/>
+    <bpmn:userTask id="After"><bpmn:incoming>Continue</bpmn:incoming><bpmn:outgoing>Finish</bpmn:outgoing></bpmn:userTask>
+    <bpmn:sequenceFlow id="Finish" sourceRef="After" targetRef="End"/>
+    <bpmn:endEvent id="End"><bpmn:incoming>Finish</bpmn:incoming></bpmn:endEvent>
+  </bpmn:process>
+</bpmn:definitions>

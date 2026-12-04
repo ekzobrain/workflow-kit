@@ -33,5 +33,18 @@ module BPMN
       _(start_event.multi_instance?).must_equal false
       _(start_event.multi_instance).must_be_nil
     end
+
+    it "takes the outgoing flow once after parallel subprocess instances reach terminate ends" do
+      xml = sources.sub('isSequential="true"', 'isSequential="false"')
+                   .sub('<bpmn:endEvent id="InnerEnd">', '<bpmn:endEvent id="InnerEnd"><bpmn:terminateEventDefinition/>')
+      context = BPMN.new(xml)
+      _(context.element_by_id("InnerEnd").is_terminate?).must_equal true
+      root = context.start(variables: {orders: [{total: 4}, {total: 7}]})
+
+      _(root.completed?).must_equal true
+      _(root.variables["results"]).must_equal [4, 7]
+      _(root.children_by_step_id("End").size).must_equal 1
+      _(root.child_by_step_id("Each").multi_instance_instances.count(&:completed?)).must_equal 2
+    end
   end
 end
