@@ -2,6 +2,9 @@
 
 module BPMN
   class Execution
+    NO_RESULT = Object.new.freeze
+    private_constant :NO_RESULT
+
     attr_accessor :id, :status, :started_at, :ended_at, :variables, :local_variables, :tokens_in, :tokens_out, :start_event_id, :timer_expires_at, :message_names, :error_names, :escalation_names, :condition
     attr_accessor :step, :parent, :children, :context, :attached_to_id
     attr_accessor :multi_instance_instance, :multi_instance_index, :multi_instance_items
@@ -249,9 +252,9 @@ module BPMN
       parent.execute_step(to_step, sequence_flow: sequence_flow, event_gateway_id: gateway_id)
     end
 
-    def signal(result = nil)
-      @variables.merge!(result_to_variables(result)) if result.present?
+    def signal(result = NO_RESULT)
       raise ExecutionError.new("Cannot signal a step execution that has ended.") if ended?
+      @variables.merge!(result_to_variables(result)) unless result.equal?(NO_RESULT)
       # For snapshots created before event_gateway_id, the incoming flow
       # still identifies the gateway that opened the waiting catches.
       event_flow = step.incoming.find { |flow| flow.source.is_a?(EventBasedGateway) && tokens_in.include?(flow.id) }
@@ -513,13 +516,13 @@ module BPMN
 
     def result_to_variables(result)
       if step.respond_to?(:result_variable) && step.result_variable
-        { "#{step.result_variable}": result }
+        { step.result_variable => result }
+      elsif result.is_a?(Hash)
+        result
+      elsif result.present?
+        { step.id.underscore => result }
       else
-        if result.is_a? Hash
-          result
-        else
-          {}.tap { |h| h[step.id.underscore] = result }
-        end
+        {}
       end
     end
 

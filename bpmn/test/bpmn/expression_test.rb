@@ -6,7 +6,9 @@ module BPMN
   describe Expression do
     # A process: Start -> Script -> (gateway) -> End, with its expressions
     # replaceable to test the validation.
-    def process_xml(condition: "=total &gt; 10", script: "=total * 2", input_source: "=total", loop_collection: "=items", assignee: "=owner", correlation_key: "=order_id", sub_process_script: "=1")
+    def process_xml(condition: "=total &gt; 10", script: "=total * 2", result_variable: "doubled",
+                    input_source: "=total", loop_collection: "=items", assignee: "=owner",
+                    correlation_key: "=order_id", sub_process_script: "=1")
       <<~XML
         <?xml version="1.0" encoding="UTF-8"?>
         <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions" targetNamespace="http://bpmn.io/schema/bpmn">
@@ -18,7 +20,7 @@ module BPMN
             <bpmn:sequenceFlow id="Flow_1" sourceRef="Start" targetRef="Script" />
             <bpmn:scriptTask id="Script">
               <bpmn:extensionElements>
-                <zeebe:script expression="#{script}" resultVariable="doubled" />
+                <zeebe:script expression="#{script}" resultVariable="#{result_variable}" />
                 <zeebe:ioMapping><zeebe:input source="#{input_source}" target="local_total" /></zeebe:ioMapping>
               </bpmn:extensionElements>
               <bpmn:incoming>Flow_1</bpmn:incoming>
@@ -104,6 +106,26 @@ module BPMN
     end
 
     describe "when a process is executed" do
+      it "replaces the original list with the empty filter result before the next gateway" do
+        xml = process_xml(script: "=records[item.active]", result_variable: "records", condition: "=count(records) = 1")
+        execution = BPMN.new(xml).start(variables: { records: [nil], items: [1] })
+
+        execution.child_by_step_id("Script").run
+
+        _(execution.variables.fetch("records")).must_equal []
+        _(execution.child_by_step_id("Gateway").tokens_out).must_equal ["Flow_Low"]
+        _(execution.completed?).must_equal true
+      end
+
+      it "stores false, an empty string and an empty context as named script results" do
+        context = BPMN.new(process_xml(script: "=value", result_variable: "result"))
+        [false, "", {}].each do |value|
+          execution = context.start(variables: { value: value, result: "old", total: 5 })
+          execution.child_by_step_id("Script").run
+          _(execution.variables.fetch("result")).must_equal value
+        end
+      end
+
       it "should evaluate the compiled expressions" do
         execution = BPMN.new(process_xml).start(variables: { total: 20, items: [1, 2], owner: "ann" })
         execution.child_by_step_id("Script").run

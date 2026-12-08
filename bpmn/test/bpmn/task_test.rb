@@ -41,6 +41,11 @@ module BPMN
           _(task.completed?).must_equal true
         end
       end
+
+      it "leaves variables alone when a task without a result variable receives null" do
+        task.signal(nil)
+        _(execution.variables).must_be_empty
+      end
     end
   end
 
@@ -95,7 +100,7 @@ module BPMN
 
     describe :execution do
       before do
-        @execution = context.start(variables: { name: "Eric" })
+        @execution = context.start(variables: { name: "Eric", var: "previous" })
         script_task.run
       end
 
@@ -114,6 +119,13 @@ module BPMN
         script_task_null.run
         _(execution.completed?).must_equal true
         _(script_task_null.completed?).must_equal true
+        _(execution.variables.fetch("var")).must_be_nil
+      end
+
+      it "preserves the named result variable when the task is signaled without a result" do
+        script_task_null.signal
+        _(execution.completed?).must_equal true
+        _(execution.variables.fetch("var")).must_equal "previous"
       end
     end
   end
