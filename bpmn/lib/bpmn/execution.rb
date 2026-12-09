@@ -490,28 +490,37 @@ module BPMN
       local_variables.deep_merge!(mapped) if mapped.is_a?(Hash)
     end
 
-    # Propagates this execution's variables to its parent scope on completion,
-    # following Zeebe semantics:
-    #   * output mappings define a LOCAL scope — only the mapped values leave; the
-    #     raw local variables (e.g. a task's completion payload) are discarded;
-    #   * without output mappings the local variables merge up wholesale.
-    # `propagate_unmapped_variables?` lets a step override the "merge everything"
-    # part (a call activity uses propagateAllChildVariables for it).
     def propagate_variables
       return unless parent
 
       if step.nil? || step.propagate_unmapped_variables?
-        # Variables declared local to this scope (an input mapping or a loop
-        # element) stay local even if written to during execution — they don't
-        # leak up. To expose one to the parent, use an output mapping.
-        propagated = variables.except(*local_variables.keys)
-        parent.variables.merge!(propagated) if propagated.present?
+        variables.each_pair do |name, value|
+          parent_variables_for(name)[name] = value unless local_variables.key?(name)
+        end
       end
 
-      if step&.output_mappings_expression
-        mapped = evaluate_expression(step.output_mappings_expression)
-        parent.variables.deep_merge!(mapped) if mapped.is_a?(Hash)
+      return unless step&.output_mappings_expression
+
+      mapped = evaluate_expression(step.output_mappings_expression)
+      return unless mapped.is_a?(Hash)
+
+      mapped.each_pair do |name, value|
+        parent_variables_for(name).deep_merge!(name => value)
       end
+    end
+
+    # A child writes through embedded subprocesses until a scope owns the name.
+    # A loop instance also retains its results for outputElement evaluation.
+    def parent_variables_for(name)
+      scope = parent
+      while scope.step.is_a?(SubProcess) && scope.parent
+        return scope.variables if scope.variables.key?(name)
+        return scope.local_variables if scope.local_variables.key?(name)
+        break if scope.multi_instance_instance && scope.step.multi_instance.output_element.present?
+
+        scope = scope.parent
+      end
+      scope.variables
     end
 
     def result_to_variables(result)

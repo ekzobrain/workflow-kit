@@ -188,6 +188,12 @@ module BPMN
     def execution_ended(execution)
       leave(execution)
     end
+
+    # Older snapshots can still hold child results here until the subprocess
+    # ends. Its output mappings export locals independently of those writes.
+    def propagate_unmapped_variables?
+      !multi_instance? || super
+    end
   end
 
   class AdHocSubProcess < SubProcess
