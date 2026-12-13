@@ -82,6 +82,43 @@ module FEEL
     end
 
     describe :variables do
+      it "keeps function names out of variable lookups, including in contexts and filters" do
+        expr = FEEL.compile('concatenate(log, ["message"])')
+        _(FEEL.serialize(expr.evaluate)).must_equal [nil, "message"]
+        _(expr.evaluate(log: nil)).must_equal [nil, "message"]
+        _(expr.evaluate("log" => [])).must_equal ["message"]
+        _(expr.evaluate(log: ["first"])).must_equal ["first", "message"]
+        _(FEEL.evaluate("[sum, count, min, {value: log}.value]")).must_equal [nil, nil, nil, nil]
+        _(FEEL.evaluate("[1, 2][log = null]")).must_equal [1, 2]
+        error = _ { FEEL.evaluate("log", strict: true) }.must_raise EvaluationError
+        _(error.reason).must_equal :unknown_variable
+      end
+
+      it "resolves a call even when the variable of that name holds data" do
+        expression = FEEL.compile("[log, log(1), log(number: 1)]")
+        _(expression.evaluate(log: [])).must_equal [[], 0, 0]
+        _(expression.evaluate(log: nil)).must_equal [nil, 0, 0]
+        _(FEEL.evaluate("{log: [], value: log(1)}.value")).must_equal 0
+        _(FEEL.test(0, "log(1)", variables: { log: [] })).must_equal true
+      end
+
+      it "keeps callable variables and configured functions ahead of built-ins" do
+        FEEL.config.functions = { log: ->(n) { n + 1 } }
+        _(FEEL.evaluate("[log, log(1)]")).must_equal [nil, 2]
+        _(FEEL.evaluate("log(1)", variables: { log: [] })).must_equal 2
+        _(FEEL.evaluate("log(1)", variables: { log: ->(n) { n * 3 } })).must_equal 3
+        _(FEEL.evaluate("{log: function(x) x * 4, call: log(1)}.call")).must_equal 4
+      end
+
+      it "allows function arguments without turning ordinary arguments into functions" do
+        vars = {apply: FEEL.evaluate("function(f, x) f(x)"), identity: FEEL.evaluate("function(x) x")}
+        _(FEEL.evaluate("apply(abs, -5)", variables: vars, strict: true)).must_equal 5
+        _(FEEL.evaluate("apply(x: 25, f: sqrt)", variables: vars)).must_equal 5
+        _(FEEL.evaluate("(function(f) f(1))(log)")).must_equal 0
+        _(FEEL.evaluate("identity(log)", variables: vars)).must_be_nil
+        _(FEEL.evaluate("apply(abs, -5)", variables: vars.merge(abs: nil))).must_be_nil
+      end
+
       it "should prefer variables over functions" do
         _(FEEL.evaluate("sum(1, 2)", variables: { sum: ->(a, b) { a * b } })).must_equal 2
         FEEL.config.functions = { "sum" => ->(a, b) { a - b } }

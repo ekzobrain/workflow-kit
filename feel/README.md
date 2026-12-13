@@ -248,7 +248,13 @@ FEEL.clear_expression_cache
 
 Parsed trees are also shared by all the `FEEL::LiteralExpression` / `FEEL::UnaryTests` objects with the same text (e.g. the expressions of DMN definitions loaded again), and `compile!` parses and compiles an expression object up front (raising `FEEL::SyntaxError` if it isn't valid) instead of on its first evaluation.
 
-A compiled expression doesn't depend on the variables: names with whitespace or operators (e.g. `` `first name` ``, `` `a+b` ``) must be escaped with backticks, so `a+b` always means an addition, whatever the context contains. Variables take precedence over custom functions (`config.functions`), which take precedence over built-in functions.
+A compiled expression doesn't depend on the variables. Names with whitespace or operators (e.g. `` `first name` ``, `` `a+b` ``) must be escaped with backticks, so `a+b` always means an addition, whatever the context contains.
+
+A bare name reads a variable. For example, `log` evaluates to null when no variable has that name.
+A call such as `log(1)` checks for a callable variable, then a custom function (`config.functions`),
+then a built-in function. A list named `log` can therefore coexist with the numeric function.
+When a FEEL function invokes a parameter, it can also receive a function by name, as in
+`(function(f) f(-5))(abs)`.
 
 Benchmarks of small expressions are in `benchmarks/evaluate.rb`:
 

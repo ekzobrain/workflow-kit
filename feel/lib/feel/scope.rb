@@ -69,9 +69,8 @@ module FEEL
   end
 
   #
-  # A read-only layer over a Hash given by the caller (variables or custom
-  # functions) whose keys may be Strings or Symbols. Lookups fall back to the
-  # parent layer. The Hash is not copied, so building it is free.
+  # A read-only layer over a Hash given by the caller whose keys may be
+  # Strings or Symbols. Lookups fall back to the parent without copying.
   #
   class HashScope < Scope
     def initialize(hash, parent)
@@ -120,20 +119,27 @@ module FEEL
   end
 
   #
-  # The root scope of an evaluation: the variables, then the custom functions
-  # of the configuration, then the built-in functions. Nothing is merged or
-  # copied, which keeps evaluating small expressions cheap.
+  # Only variables belong in the data scope. A bare name like `log` must not
+  # yield a Ruby Proc when the caller supplied no value for it.
   #
   module RootScope
+    EMPTY = {}.freeze
+
     module_function
 
     def build(variables)
       return variables if variables.is_a?(Scope)
 
-      builtins = LiteralExpression.builtin_functions
+      HashScope.new(variables || EMPTY, EMPTY)
+    end
+
+    def function(name)
       custom = FEEL.config.functions
-      functions = custom.nil? || custom.empty? ? builtins : HashScope.new(custom, builtins)
-      variables.nil? || variables.empty? ? Scope.wrap(functions) : HashScope.new(variables, functions)
+      if custom && !custom.empty?
+        fn = Scope.hash_lookup(custom, name)
+        return fn unless Scope::MISSING.equal?(fn)
+      end
+      LiteralExpression.builtin_functions[name]
     end
   end
 end

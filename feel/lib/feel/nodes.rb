@@ -75,6 +75,10 @@ module FEEL
 
       failure(reason, raise_error: !existence_check?) do
         names = qualified_names_in_context(ctx)
+        if reason == :unknown_function
+          names.concat(FEEL.config.functions.to_h.keys.map(&:to_s))
+          names.concat(LiteralExpression.builtin_functions.keys)
+        end
         guess = DidYouMean::SpellChecker.new(dictionary: names).correct(missing_name)
         suffix = " Did you mean #{guess.first}?" unless guess.empty?
         "Identifier #{missing_name} not found.#{suffix}"
@@ -236,11 +240,25 @@ module FEEL
 
     def invoke_function(fn, params_node, context)
       if params_node.is_a?(NamedParameters)
-        invoke_with_named_parameters(fn, params_node.eval(context))
+        invoke_with_named_parameters(fn, params_node.eval(context, fn))
       else
-        args = params_node.respond_to?(:eval) && !params_node.empty? ? params_node.eval(context) : []
+        args = params_node.respond_to?(:eval) && !params_node.empty? ? params_node.eval(context, fn) : []
         invoke_with_positional_parameters(fn, args)
       end
+    end
+
+    # DMN allows a function reference as an argument to a higher-order
+    # function. Only resolve a missing name this way for a parameter that
+    # the callee invokes. An ordinary argument still reads data.
+    def argument_value(expression, context, fn, parameter)
+      if fn.is_a?(Function) && expression.is_a?(QualifiedName) && expression.tail.empty?
+        name = expression.head.eval
+        unless context.key?(name)
+          reference = RootScope.function(name)
+          return reference if reference && fn.calls_parameter?(parameter)
+        end
+      end
+      expression.eval(context)
     end
 
     def invoke_with_positional_parameters(fn, args)
@@ -1036,11 +1054,15 @@ module FEEL
 
     def lookup_function(context)
       name = function_name
-      fn = context[name]
-      return fn unless fn.nil?
-      return context[name.to_sym] if context.key?(name.to_sym)
-      return nil unless fn_name.is_a?(QualifiedName) && !fn_name.tail.empty?
+      fn = context_entry(context, name, name.to_sym)
+      return fn if fn.respond_to?(:call)
 
+      # A variable can hold a function, but ordinary data such as a list
+      # named `log` leaves the numeric function log(number) callable.
+      registered = RootScope.function(name)
+      return registered if registered
+
+      return nil unless fn_name.is_a?(QualifiedName) && !fn_name.tail.empty?
       fn_name.resolve(context, report: false)
     end
   end
@@ -1049,9 +1071,10 @@ module FEEL
   # 42. named parameters = parameter name , ":" , expression , { "," , parameter name , ":" , expression } ;
   #
   class NamedParameters < Node
-    def eval(context = {})
+    def eval(context = {}, fn = nil)
       parameters.each_with_object({}) do |parameter, hash|
-        hash[parameter.parameter_name.eval] = parameter.value.eval(context)
+        name = parameter.parameter_name.eval
+        hash[name] = argument_value(parameter.value, context, fn, name)
       end
     end
 
@@ -1071,8 +1094,10 @@ module FEEL
   # 44. positional parameters = [ expression , { "," , expression } ] ;
   #
   class PositionalParameters < Node
-    def eval(context = {})
-      expressions.map { |exp| exp.eval(context) }
+    def eval(context = {}, fn = nil)
+      return expressions.map { |exp| exp.eval(context) } unless fn.is_a?(Function)
+
+      expressions.each_with_index.map { |exp, i| argument_value(exp, context, fn, fn.params[i]) }
     end
 
     def expressions

@@ -32,6 +32,11 @@ module FEEL
       params.length
     end
 
+    def calls_parameter?(name)
+      @called_parameters ||= AST.functions(body.to_ast) & params
+      @called_parameters.include?(name)
+    end
+
     def lambda?
       true
     end
