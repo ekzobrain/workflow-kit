@@ -19,6 +19,7 @@ module BPMN
         _(instances.length).must_equal 3
         _(instances.map(&:status).uniq).must_equal ["waiting"]
         _(instances.map { |instance| instance.local_variables["item"] }).must_equal [10, 20, 30]
+        _(instances.map { |instance| instance.evaluate_expression("=loopCounter") }).must_equal [1, 2, 3]
       end
 
       it "completes the body only once every instance has finished" do
@@ -36,6 +37,23 @@ module BPMN
         instances[0].signal({ score: 10 })
         instances[1].signal({ score: 20 })
         _(execution.variables["results"]).must_equal [10, 20, 30]
+      end
+
+      it "collects loopCounter directly without exporting it to the process" do
+        xml = sources.sub('outputElement="=score"', 'outputElement="=loopCounter"')
+        root = BPMN.new(xml).start(process_id: "ParallelReview", variables: { items: [10, 20] })
+        root.child_by_step_id("PReview").multi_instance_instances.reverse_each(&:signal)
+        _(root.variables).must_equal({"items" => [10, 20], "results" => [1, 2]})
+      end
+
+      it "reconstructs completed outputs when resuming an older snapshot" do
+        instances[2].signal({ score: 30 })
+        body.variables.delete("results")
+        restored = context.restore(execution.serialize)
+        waiting = restored.child_by_step_id("PReview").multi_instance_instances
+        waiting[1].signal({ score: 20 })
+        waiting[0].signal({ score: 10 })
+        _(restored.variables["results"]).must_equal [10, 20, 30]
       end
     end
 
@@ -61,6 +79,7 @@ module BPMN
       it "assembles outputCollection in order and completes" do
         3.times { |i| body.multi_instance_instances.last.signal({ score: (i + 1) * 100 }) }
         _(execution.variables["results"]).must_equal [100, 200, 300]
+        _(execution.variables).wont_include "score"
         _(execution.ended?).must_equal true
       end
     end

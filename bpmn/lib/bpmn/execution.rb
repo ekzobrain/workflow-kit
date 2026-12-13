@@ -41,6 +41,9 @@ module BPMN
       step = step_type == "Process" ? context.process_by_id(step_id) : context.element_by_id(step_id)
       child_attributes = attributes.delete("children")
       Execution.new(attributes.merge(step: step, context: context)).tap do |execution|
+        # Older engines ran input mappings before the body had an item.
+        # Do not let these stale inputs shadow the parent on the next iteration.
+        execution.local_variables.clear if execution.multi_instance_body? && !execution.ended?
         execution.children = child_attributes.map do |ca|
           Execution.from_json(ca, context: context).tap { |child| child.parent = execution }
         end if child_attributes
@@ -117,7 +120,7 @@ module BPMN
     def start
       @status = "started"
       @started_at = Time.zone.now
-      map_input_variables if step&.input_mappings.present?
+      map_input_variables unless multi_instance_body?
       context.notify_listener(:execution_started, execution: self)
       # Start boundary events attached to this step. Hosts are activities and
       # sub-processes / call activities; other steps simply have no attachments.
@@ -147,9 +150,11 @@ module BPMN
 
     def start_multi_instance
       items = Array.wrap(evaluate_expression(step.input_collection_expression))
+      collection = step.multi_instance.output_collection
+      variables[collection] = [] if collection.present?
 
       if items.empty?
-        finish_multi_instance
+        step.leave(self)
       elsif step.multi_instance.sequential?
         @multi_instance_items = items
         build_multi_instance(items.first, 0).start
@@ -171,9 +176,10 @@ module BPMN
     end
 
     # Called (via has_ended) when one of the body's instances completes.
-    def advance_multi_instance
+    def advance_multi_instance(instance)
+      collect_output(instance) if step.multi_instance.output_collection.present?
       if multi_instance_complete?
-        finish_multi_instance
+        step.leave(self)
       elsif step.multi_instance.sequential?
         next_index = multi_instance_instances.length
         build_multi_instance(@multi_instance_items[next_index], next_index).start
@@ -188,16 +194,22 @@ module BPMN
       end
     end
 
-    # Assembles outputCollection (in input order) and leaves once for the whole
-    # multi-instance — the body owns the outgoing flows.
-    def finish_multi_instance
-      output_collection = step.multi_instance.output_collection
-      if output_collection.present?
-        variables[output_collection] = multi_instance_instances.sort_by(&:multi_instance_index).map do |instance|
-          instance.evaluate_expression(step.output_element_expression, variables: instance.scope_variables)
+    # Read each output before another iteration can change its inputs. Keep
+    # the original positions even when parallel work finishes out of order.
+    def collect_output(instance)
+      collection = step.multi_instance.output_collection
+      if variables.key?(collection)
+        variables[collection][instance.multi_instance_index] = instance.evaluate_expression(step.output_element_expression)
+      else
+        # Older snapshots deferred the whole collection until the last item.
+        variables[collection] = multi_instance_instances.map do |item|
+          item.evaluate_expression(step.output_element_expression) if item.ended?
         end
       end
-      step.leave(self)
+    end
+
+    def iteration_variable?(name)
+      multi_instance_instance && (name == "loopCounter" || name == step.output_element_expression&.variable_name)
     end
 
     def wait(reason: nil)
@@ -348,6 +360,13 @@ module BPMN
     # instances), matching Zeebe.
     def scope_variables
       base = parent ? parent.scope_variables : {}.with_indifferent_access
+      if multi_instance_instance
+        # Derive engine locals even for restored instances. Keep them out
+        # of the explicit inputs handed to forms and connectors.
+        output = step.output_element_expression&.variable_name
+        base[output] = nil if output
+        base["loopCounter"] = multi_instance_index + 1
+      end
       # Visible to expressions: ancestors, then this scope's input-mapped locals,
       # then its result variables (closer/newer shadows). Only `variables`
       # propagates up on completion; `local_variables` stays local.
@@ -379,8 +398,8 @@ module BPMN
     #
     # Called by the child step executors when they have ended
     #
-    def has_ended(_child)
-      return advance_multi_instance if multi_instance_body?
+    def has_ended(child)
+      return advance_multi_instance(child) if multi_instance_body?
       # A multi-instance instance completes inward: it notifies its body and does
       # not take the activity's outgoing flows (the body owns those).
       return self.end(true) if multi_instance_instance
@@ -493,9 +512,17 @@ module BPMN
     def propagate_variables
       return unless parent
 
+      # The body owns only the collection. Its inner activities have
+      # already evaluated their mappings once each.
+      if multi_instance_body?
+        collection = step.multi_instance.output_collection
+        parent_variables_for(collection)[collection] = variables[collection] if collection.present? && completed?
+        return
+      end
+
       if step.nil? || step.propagate_unmapped_variables?
         variables.each_pair do |name, value|
-          parent_variables_for(name)[name] = value unless local_variables.key?(name)
+          parent_variables_for(name)[name] = value unless local_variable?(name)
         end
       end
 
@@ -505,18 +532,22 @@ module BPMN
       return unless mapped.is_a?(Hash)
 
       mapped.each_pair do |name, value|
-        parent_variables_for(name).deep_merge!(name => value)
+        target = multi_instance_instance && local_variable?(name) ? variables : parent_variables_for(name)
+        target.deep_merge!(name => value)
       end
     end
 
+    def local_variable?(name)
+      local_variables.key?(name) || iteration_variable?(name)
+    end
+
     # A child writes through embedded subprocesses until a scope owns the name.
-    # A loop instance also retains its results for outputElement evaluation.
+    # An iteration exports directly to the scope enclosing the loop.
     def parent_variables_for(name)
-      scope = parent
+      scope = multi_instance_instance ? parent.parent : parent
       while scope.step.is_a?(SubProcess) && scope.parent
-        return scope.variables if scope.variables.key?(name)
+        return scope.variables if scope.variables.key?(name) || scope.iteration_variable?(name)
         return scope.local_variables if scope.local_variables.key?(name)
-        break if scope.multi_instance_instance && scope.step.multi_instance.output_element.present?
 
         scope = scope.parent
       end

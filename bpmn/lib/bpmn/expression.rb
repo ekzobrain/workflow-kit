@@ -37,6 +37,16 @@ module BPMN
       !@feel.nil?
     end
 
+    # A simple reference such as =answer.code declares the variable answer
+    # when used as a loop's outputElement. Computed expressions declare none.
+    def variable_name
+      return unless @feel
+      return @variable_name if defined?(@variable_name)
+
+      ast = @feel.tree.to_ast
+      @variable_name = ast[:type] == "name" ? ast[:path].first : nil
+    end
+
     def evaluate(variables = {})
       @feel ? @feel.evaluate(variables) : text
     end
