@@ -17,9 +17,12 @@ module BPMN
         @event_definitions.push SignalEventDefinition.new(sed)
       end if attributes[:signal_event_definition].present?
 
-      Array.wrap(attributes[:error_event_definition]).each do |eed|
-        @event_definitions.push ErrorEventDefinition.new(eed)
-      end if attributes[:error_event_definition].present?
+      # An empty <errorEventDefinition/> is a catch-all on a boundary.
+      if attributes.key?(:error_event_definition)
+        Array.wrap(attributes[:error_event_definition].presence || {}).each do |definition|
+          @event_definitions.push ErrorEventDefinition.new(definition.presence || {})
+        end
+      end
 
       Array.wrap(attributes[:escalation_event_definition]).each do |esed|
         @event_definitions.push EscalationEventDefinition.new(esed)
@@ -225,7 +228,12 @@ module BPMN
     end
 
     def signal(execution)
-      execution.attached_to.terminate if cancel_activity
+      if cancel_activity
+        # Ending the host cancels every boundary still waiting on it. The
+        # selected boundary is already firing and must finish exactly once.
+        execution.status = "started"
+        execution.attached_to.terminate
+      end
       leave(execution)
     end
   end

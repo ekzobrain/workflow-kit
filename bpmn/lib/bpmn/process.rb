@@ -63,7 +63,7 @@ module BPMN
       end
     end
 
-    def wire_references(definitions)
+    def wire_references(definitions, executable: is_executable)
       elements.values.each do |element|
         if element.is_a?(Step)
           element.incoming = element.incoming.map { |id| element_by_id(id) }
@@ -77,7 +77,7 @@ module BPMN
               elsif event_definition.is_a?(SignalEventDefinition)
                 event_definition.signal = definitions.signal_by_id(event_definition.signal_ref)
               elsif event_definition.is_a?(ErrorEventDefinition)
-                event_definition.error = definitions.error_by_id(event_definition.error_ref)
+                event_definition.resolve_error!(definitions, element, executable: executable)
               elsif event_definition.is_a?(EscalationEventDefinition)
                 event_definition.escalation = definitions.escalation_by_id(event_definition.escalation_ref)
               end
@@ -103,7 +103,7 @@ module BPMN
           end
 
           if element.is_a?(SubProcess)
-            element.wire_references(definitions)
+            element.wire_references(definitions, executable: executable)
           end
 
         elsif element.is_a?(SequenceFlow)

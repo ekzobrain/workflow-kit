@@ -74,6 +74,12 @@ module BPMN
   end
 
   class Error < Element
+    attr_reader :error_code
+
+    def initialize(attributes = {})
+      super
+      @error_code = attributes[:error_code].presence
+    end
   end
 
   class Escalation < Element

@@ -296,10 +296,13 @@ module BPMN
       context.notify_listener(:signal_thrown, execution: self, signal_name: signal_name, variables: variables)
     end
 
-    def throw_error(error_name, variables: {})
-      boundary = catching_boundary { |step| step.error_event_definitions.any? { |ed| ed.error_name == error_name } }
+    # Throw on the failing execution, so a parallel sibling cannot catch its
+    # error. Return the selected execution, or nil for an unhandled error.
+    def throw_error(error_code, variables: {})
+      boundary = error_boundary(error_code)
       boundary&.signal(variables)
-      context.notify_listener(:error_thrown, execution: self, error_name: error_name)
+      context.notify_listener(:error_thrown, execution: self, error_code: error_code)
+      boundary
     end
 
     def throw_escalation(escalation_name, variables: {})
@@ -313,7 +316,7 @@ module BPMN
     # Finds the nearest enclosing boundary event matching the block, bubbling up
     # the scope chain: first a boundary in this scope's own waiting children, then
     # — out through each enclosing scope — a boundary attached to the scope we
-    # came from (so an error/escalation raised inside a sub-process is caught by a
+    # came from (so an escalation raised inside a sub-process is caught by a
     # boundary on that sub-process). nil if uncaught.
     def catching_boundary(&matches)
       scope = self
@@ -503,6 +506,37 @@ module BPMN
     end
 
     private
+
+    def error_boundary(code)
+      return if ended?
+
+      host = self
+      unless parent
+        # A caller addressing the root can only identify a task implicitly
+        # when there is a single waiting activity.
+        active = waiting_children.reject { |child| child.step.is_a?(BoundaryEvent) }
+        return unless active.one?
+        host = active.first
+      end
+
+      while (scope = host.parent)
+        catch_all = nil
+        scope.children.each do |child|
+          next unless child.attached_to_id == host.id && child.waiting? && child.step.is_a?(BoundaryEvent)
+
+          child.step.error_event_definitions.each do |definition|
+            if definition.error_code.nil?
+              catch_all ||= child
+            elsif definition.error_code == code
+              return child
+            end
+          end
+        end
+        # A local catch-all wins over a specific code on an enclosing scope.
+        return catch_all if catch_all
+        host = scope
+      end
+    end
 
     def map_input_variables
       expression = step&.input_mappings_expression

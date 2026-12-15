@@ -70,9 +70,19 @@ module BPMN
       @error_message_variable = attributes[:error_message_variable]
     end
 
+    def resolve_error!(definitions, event, executable:)
+      if error_ref
+        @error = definitions.error_by_id(error_ref)
+        raise InvalidDefinitionError, "Event #{event.id.inspect} references unknown error #{error_ref.inspect}" unless error
+      end
+      if executable && event.is_throwing? && error_code.nil?
+        raise InvalidDefinitionError, "Throwing error event #{event.id.inspect} requires an error with an errorCode"
+      end
+    end
+
     def execute(execution)
       if execution.step.is_throwing?
-        execution.throw_error(error_name)
+        execution.throw_error(error_code)
       else
         execution.error_names.push error_name
       end
@@ -84,6 +94,10 @@ module BPMN
 
     def error_name
       error&.name
+    end
+
+    def error_code
+      error&.error_code
     end
   end
 

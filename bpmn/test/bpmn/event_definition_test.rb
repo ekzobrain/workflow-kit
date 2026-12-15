@@ -29,8 +29,9 @@ module BPMN
       let(:end_event) { process.element_by_id("End") }
       let(:end_failed_event) { process.element_by_id("EndFailed") }
 
-      it "should parse the terminate end event" do
-        _(error_event.error_event_definition.present?).must_equal true
+      it "keeps the error code separate from its display name" do
+        _(error_event.error_event_definition.error_code).must_equal "unavailable"
+        _(error_event.error_event_definition.error_name).must_equal "Error_Unavailable"
       end
     end
 
@@ -49,11 +50,12 @@ module BPMN
       end
 
       describe :run_service do
-        before { execution.throw_error("Error_Unavailable") }
+        before { execution.throw_error("unavailable") }
 
         it "should throw and catch error" do
           _(execution.ended?).must_equal true
           _(service_task.terminated?).must_equal true
+          _(error_event.completed?).must_equal true
           _(end_event).must_be_nil
           _(end_failed_event.ended?).must_equal true
         end
