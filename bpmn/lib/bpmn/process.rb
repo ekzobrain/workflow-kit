@@ -129,9 +129,9 @@ module BPMN
 
     # Compiles the expressions of the process and of all its elements (nested
     # sub-processes included).
-    def compile_expressions
+    def compile_expressions(mode = :both)
       super
-      elements.each_value(&:compile_expressions)
+      elements.each_value { |element| element.compile_expressions(mode) }
     end
 
     def elements_by_type(type)
@@ -201,17 +201,15 @@ module BPMN
   end
 
   class CallActivity < Activity
-    attr_reader :process_id
+    def process_id_expression
+      expression("zeebe:calledElement processId", extension_elements&.called_element&.process_id)
+    end
 
     def execute(execution)
-      @process_id = execution.evaluate_expression(
-        expression("zeebe:calledElement processId", extension_elements&.called_element&.process_id),
-        variables: execution.variables
-      )
-
+      process_id = execution.called_process_id
       execution.wait
 
-      process = execution.context.process_by_id(@process_id) if @process_id
+      process = execution.context.process_by_id(process_id) if process_id
       execution.execute_step(process.default_start_event) if process
     end
 

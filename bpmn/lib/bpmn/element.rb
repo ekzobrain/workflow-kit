@@ -43,17 +43,27 @@ module BPMN
 
     # Compiles the expressions of the element, raising BPMN::SyntaxError for
     # an invalid one. Subclasses add their own expressions.
-    def compile_expressions
+    def compile_expressions(mode = :both)
       EXTENSION_EXPRESSIONS.each do |extension, attributes|
         extension_element = extension_elements&.public_send(extension)
         next unless extension_element
 
-        attributes.each { |attribute, label| expression(label, extension_element.public_send(attribute)) }
+        attributes.each { |attribute, label| prepare_expression(mode, label, extension_element.public_send(attribute)) }
       end
     end
 
     def inspect
       "#<#{self.class.name.gsub(/BPMN::/, "")} @id=#{id.inspect} @name=#{name.inspect}>"
+    end
+
+    private
+
+    def prepare_expression(mode, attribute, text)
+      if mode == :validate
+        Expression.validate!(text, element: self, attribute: attribute)
+      else
+        expression(attribute, text)
+      end
     end
   end
 

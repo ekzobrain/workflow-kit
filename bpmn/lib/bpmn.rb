@@ -15,6 +15,7 @@ require "dmn"
 
 require "bpmn/configuration"
 require "bpmn/expression"
+require "bpmn/mapping_expression"
 require "bpmn/element"
 require "bpmn/extensions"
 require "bpmn/extension_elements"

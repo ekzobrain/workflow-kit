@@ -130,9 +130,9 @@ module BPMN
       expression("zeebe:script expression", script)
     end
 
-    def compile_expressions
+    def compile_expressions(mode = :both)
       super
-      script_expression
+      prepare_expression(mode, "zeebe:script expression", script)
     end
   end
 

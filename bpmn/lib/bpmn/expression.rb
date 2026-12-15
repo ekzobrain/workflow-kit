@@ -24,13 +24,27 @@ module BPMN
       text.nil? ? nil : new(text, element: element, attribute: attribute)
     end
 
+    # Publication checks the source without populating either of FEEL's
+    # long-lived caches or leaving a parse tree on the request thread.
+    def self.validate!(text, element:, attribute:)
+      return unless text.is_a?(String) && text.start_with?("=")
+      source = text.delete_prefix("=").strip
+      return if !source.empty? && FEEL::Parser.new.parse(source)
+
+      raise syntax_error(text, element, attribute)
+    end
+
+    def self.syntax_error(text, element, attribute)
+      location = [attribute, element&.id && "of element #{element.id.inspect}"].compact.join(" ")
+      SyntaxError.new("Invalid expression#{" in #{location}" unless location.empty?}: #{text.inspect}",
+        element_id: element&.id, attribute: attribute, expression: text)
+    end
+
     def initialize(text, element: nil, attribute: nil)
       @text = text
       @feel = FEEL.compile(text.delete_prefix("=")) if text.is_a?(String) && text.start_with?("=")
     rescue FEEL::SyntaxError
-      location = [attribute, element&.id && "of element #{element.id.inspect}"].compact.join(" ")
-      raise SyntaxError.new("Invalid expression#{" in #{location}" unless location.empty?}: #{text.inspect}",
-        element_id: element&.id, attribute: attribute, expression: text)
+      raise Expression.syntax_error(text, element, attribute)
     end
 
     def expression?
@@ -44,7 +58,9 @@ module BPMN
       return @variable_name if defined?(@variable_name)
 
       ast = @feel.tree.to_ast
-      @variable_name = ast[:type] == "name" ? ast[:path].first : nil
+      name = ast[:type] == "name" ? ast[:path].first : nil
+      @variable_name = name unless frozen?
+      name
     end
 
     def evaluate(variables = {})

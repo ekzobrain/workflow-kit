@@ -146,6 +146,9 @@ HelloWorld completed *
 9 EndEvent End: completed * in: Flow_0gkfhvr
 ```
 
+For hosts that reuse a published version, see
+[definition validation, runtime graphs and mapping diagnostics](docs/expressions.md#publishing-and-reusing-a-version).
+
 ## Documentation
 
 - [Processes](/docs/processes.md)

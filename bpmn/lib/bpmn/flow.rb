@@ -43,9 +43,9 @@ module BPMN
       expression("conditionExpression", condition)
     end
 
-    def compile_expressions
+    def compile_expressions(mode = :both)
       super
-      condition_expression
+      prepare_expression(mode, "conditionExpression", condition)
     end
   end
 

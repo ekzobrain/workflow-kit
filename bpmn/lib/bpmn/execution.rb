@@ -373,6 +373,13 @@ module BPMN
       base.merge(local_variables).merge(variables)
     end
 
+    # A dynamic call target belongs to this execution. The engine and the
+    # host resolving an external call must see the same result.
+    def called_process_id
+      return @called_process_id if defined?(@called_process_id)
+      @called_process_id = evaluate_expression(step.process_id_expression)
+    end
+
     # Evaluates an attribute value: a BPMN::Expression (compiled when the
     # definition was read), or a text ("=..." for a FEEL expression).
     def evaluate_expression(expression, variables: scope_variables)

@@ -13,7 +13,11 @@ module BPMN
     attr_accessor :id, :name, :target_namespace, :exporter, :exporter_version, :execution_platform, :execution_platform_version
     attr_reader :messages, :signals, :errors, :escalations, :item_definitions, :processes
 
-    def self.from_xml(xml)
+    # Standalone callers get validation and a runnable model. A host that
+    # publishes immutable versions can do these two steps in separate processes.
+    def self.from_xml(xml, mode: :both)
+      raise ArgumentError, "Unknown BPMN loading mode" unless %i[both validate runtime].include?(mode)
+
       handler = XmlHasher::Handler.new(snakecase: true, ignore_namespaces: true, string_keys: false)
       xml = StringIO.new(xml) unless xml.respond_to?(:read) || xml.respond_to?(:readpartial)
       # FEEL line comments end at a newline. Keep it when reading XML element text.
@@ -22,8 +26,33 @@ module BPMN
         definitions.processes.each do |process|
           process.wire_references(definitions)
         end
-        definitions.compile_expressions
+        definitions.compile_expressions(mode)
+        definitions.freeze_model if mode == :runtime
       end
+    end
+
+    # The model is a graph (incoming flows link back to their steps). Freeze a
+    # node before walking its edges. FEEL owns its thread-safe compiled trees
+    # and their internal memoization, which can be shared across definitions.
+    def freeze_model
+      pending = [self]
+      until pending.empty?
+        value = pending.pop
+        next if value.frozen? || value.is_a?(FEEL::LiteralExpression)
+
+        value.freeze
+        case value
+        when Hash
+          value.each { |key, entry| pending.push(key, entry) }
+        when Array
+          pending.concat(value)
+        when String
+          next
+        else
+          value.instance_variables.each { |name| pending << value.instance_variable_get(name) }
+        end
+      end
+      self
     end
 
     def initialize(attributes={})
@@ -40,9 +69,9 @@ module BPMN
     # Compiles all the FEEL expressions now, so that an invalid one is reported
     # when the definition is read rather than when executed. Raises
     # BPMN::SyntaxError.
-    def compile_expressions
-      messages.each(&:compile_expressions)
-      processes.each(&:compile_expressions)
+    def compile_expressions(mode = :both)
+      messages.each { |message| message.compile_expressions(mode) }
+      processes.each { |process| process.compile_expressions(mode) }
     end
 
     def message_by_id(id)
