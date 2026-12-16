@@ -16,7 +16,7 @@ module FEEL
     # The parsed tree, shared with the expressions of the same text (see
     # FEEL.tree_cache).
     def tree
-      @tree ||= FEEL.tree_cache.fetch(text) { Parser.parse(text) }
+      @tree ||= FEEL.tree_cache.fetch(text) { Parser.parse(text).to_runtime }
     end
 
     # Parses the expression and compiles it into closures now rather than on

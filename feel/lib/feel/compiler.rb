@@ -101,7 +101,7 @@ module FEEL
     def compile_test
       expression = expr.compiled
 
-      if expr.contains_input_placeholder?
+      if contains_input_placeholder?
         lambda do |input, context|
           result = expression.call(context.merge("?" => input))
           result == true || result == false ? result : boolean_expected(result)

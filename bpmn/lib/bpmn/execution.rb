@@ -31,16 +31,29 @@ module BPMN
     # Variables are stored with FEEL.serialize so that FEEL values (dates,
     # times, durations...) keep their types when the execution is restored.
     SERIALIZED_ATTRIBUTES = %w[variables local_variables multi_instance_items].freeze
+    # Callers of older engines have to copy the entire snapshot before restore.
+    PRESERVES_SNAPSHOT = true
 
-    def self.from_json(attributes, context:)
-      SERIALIZED_ATTRIBUTES.each do |name|
-        attributes[name] = FEEL.deserialize(attributes[name]) if attributes.key?(name)
+    def self.from_json(snapshot, context:)
+      step_id = snapshot["step_id"]
+      step = snapshot["step_type"] == "Process" ? context.process_by_id(step_id) : context.element_by_id(step_id)
+      # FEEL restores a fresh value tree. Copy only the other attributes here,
+      # and visit each child once when building its own execution.
+      attributes = {}
+      snapshot.each do |name, value|
+        next if name == "step_id" || name == "step_type" || name == "children"
+
+        if SERIALIZED_ATTRIBUTES.include?(name)
+          value = value.deep_dup unless defined?(FEEL::Serialization::COPIES_STRINGS)
+          attributes[name] = FEEL.deserialize(value)
+        else
+          attributes[name] = value.deep_dup
+        end
       end
-      step_id = attributes.delete("step_id")
-      step_type = attributes.delete("step_type")
-      step = step_type == "Process" ? context.process_by_id(step_id) : context.element_by_id(step_id)
-      child_attributes = attributes.delete("children")
-      Execution.new(attributes.merge(step: step, context: context)).tap do |execution|
+      attributes[:step] = step
+      attributes[:context] = context
+      child_attributes = snapshot["children"]
+      Execution.new(attributes).tap do |execution|
         # Older engines ran input mappings before the body had an item.
         # Do not let these stale inputs shadow the parent on the next iteration.
         execution.local_variables.clear if execution.multi_instance_body? && !execution.ended?

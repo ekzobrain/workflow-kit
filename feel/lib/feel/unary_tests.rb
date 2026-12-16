@@ -11,7 +11,7 @@ module FEEL
     # The parsed tree, shared with the unary tests of the same text (see
     # FEEL.unary_tests_tree_cache).
     def tree
-      @tree ||= FEEL.unary_tests_tree_cache.fetch(text) { Parser.parse_test(text.nil? || text.empty? ? "-" : text) }
+      @tree ||= FEEL.unary_tests_tree_cache.fetch(text) { Parser.parse_test(text.nil? || text.empty? ? "-" : text).to_runtime }
     end
 
     # Parses the unary tests and compiles them into closures now rather than on

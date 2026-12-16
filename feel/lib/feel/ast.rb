@@ -207,8 +207,7 @@ module FEEL
 
   class FunctionDefinition
     def to_ast
-      parameters = formal_parameters.empty? ? [] : formal_parameters.to_ast
-      { type: "function definition", parameters: parameters, body: body.to_ast }
+      { type: "function definition", parameters: parameters.map(&:dup), body: body.to_ast }
     end
   end
 
@@ -216,7 +215,7 @@ module FEEL
     def to_ast
       ([head] + tail.elements.map(&:formal_parameter)).map do |parameter|
         annotation = parameter.type_annotation
-        type = annotation.empty? ? nil : annotation.type_name.text_value.gsub(/\s+/, " ")
+        type = annotation.empty? ? nil : annotation.type_name.text_value.gsub(/\s+/, " ").freeze
         { name: parameter.parameter_name.eval, type: type }
       end
     end
@@ -291,7 +290,7 @@ module FEEL
 
   class Exponentiation
     def to_ast
-      AST.fold(head, tail.elements.map { |element| ["**", element.operand] })
+      AST.fold(head, exponents.map { |operand| ["**", operand] })
     end
   end
 

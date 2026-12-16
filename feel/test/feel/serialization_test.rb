@@ -53,6 +53,17 @@ module FEEL
         _(restored.utc_offset).must_equal 7200
       end
 
+      it "isolates mutable strings, escaped contexts and zones from the input" do
+        value = { "$feel" => ["saved", FEEL.evaluate('time("10:30:00@Europe/Paris")')] }
+        data = JSON.parse(JSON.generate(FEEL.serialize(value)))
+        first = FEEL.deserialize(data).fetch("$feel")
+        first.first << "!"
+        first.last.zone << "!"
+        second = FEEL.deserialize(data).fetch("$feel")
+        _(second.first).must_equal "saved"
+        _(second.last.zone).must_equal "Europe/Paris"
+      end
+
       it "should keep the instant in a DST overlap" do
         first = round_trip(FEEL.evaluate('date and time("2020-10-25T02:30:00+02:00[Europe/Berlin]")'))
         second = round_trip(FEEL.evaluate('date and time("2020-10-25T02:30:00+01:00[Europe/Berlin]")'))

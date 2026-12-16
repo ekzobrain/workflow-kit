@@ -11,6 +11,29 @@ module BPMN
     let(:sources) { fixture_source("variable_scope.bpmn") }
     let(:context) { Context.new(sources) }
 
+    it "restores independent executions from the same saved hash" do
+      root = context.start(variables: { total: 1, name: "outer", rows: [{ label: "saved" }] })
+      snapshot = JSON.parse(root.serialize)
+      snapshot["multi_instance_items"] = [{ "entry" => "original" }]
+      snapshot["tokens_in"] = ["flow"]
+      snapshot["children"].last["local_variables"] = { "nested" => ["initial"] }
+      saved = JSON.generate(snapshot)
+      first = context.restore(snapshot)
+      second = context.restore(snapshot)
+      first.variables[:rows][0][:label] << "!"
+      first.multi_instance_items.first["entry"] << "!"
+      first.tokens_in.first << "!"
+      first.children.last.local_variables[:nested].first << "!"
+      first.children.last.status << "!"
+
+      _(JSON.generate(snapshot)).must_equal saved
+      _(second.variables[:rows][0][:label]).must_equal "saved"
+      _(second.multi_instance_items.first["entry"]).must_equal "original"
+      _(second.tokens_in).must_equal ["flow"]
+      _(second.children.last.local_variables[:nested]).must_equal ["initial"]
+      _(second.children.last.status).must_equal snapshot["children"].last["status"]
+    end
+
     it "resolves a step nested inside a sub-process when restoring" do
       execution = context.start(variables: { total: 1, name: "outer" })
       # Sanity: the live tree is parked on the task inside the sub-process.

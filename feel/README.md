@@ -248,6 +248,8 @@ FEEL.clear_expression_cache
 
 Parsed trees are also shared by all the `FEEL::LiteralExpression` / `FEEL::UnaryTests` objects with the same text (e.g. the expressions of DMN definitions loaded again), and `compile!` parses and compiles an expression object up front (raising `FEEL::SyntaxError` if it isn't valid) instead of on its first evaluation.
 
+The cache keeps a compact tree of operands and source spans for evaluation and diagnostics. Temporary grammar nodes and the parser's memo table can be collected once parsing finishes. Lists and contexts containing only literal data are stored as values. Each evaluation gets independent containers and mutable strings. References, function calls and duplicate keys still follow the normal evaluation order and diagnostic rules. Use `FEEL::AST.from_text` for the public tree format.
+
 A compiled expression doesn't depend on the variables. Names with whitespace or operators (e.g. `` `first name` ``, `` `a+b` ``) must be escaped with backticks, so `a+b` always means an addition, whatever the context contains.
 
 A bare name reads a variable. For example, `log` evaluates to null when no variable has that name.

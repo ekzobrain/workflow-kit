@@ -32,6 +32,7 @@ require "feel/ast"
 require "feel/ast_generator"
 require "feel/ast_analyzer"
 require "feel/parser"
+require "feel/runtime_tree"
 
 Dir[File.join(__dir__, "feel/builtins/*.rb")].sort.each { |file| require file }
 require "feel/literal_expression"

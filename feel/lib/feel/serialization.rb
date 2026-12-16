@@ -22,6 +22,8 @@ module FEEL
   #
   module Serialization
     TAG = "$feel"
+    # Older versions shared string leaves with the supplied JSON structure.
+    COPIES_STRINGS = true
 
     module_function
 
@@ -68,14 +70,22 @@ module FEEL
     def restore(data)
       case data
       when Array then data.map { |item| restore(item) }
+      when String then data.dup
       when Hash
-        data.key?(TAG) ? restore_tagged(data) : data.to_h { |key, item| [key.to_s, restore(item)] }
+        data.key?(TAG) ? restore_tagged(data) : restore_context(data)
       else data
       end
     end
 
+    def restore_context(data)
+      result = {}
+      data.each { |key, item| result[key.to_s] = restore(item) }
+      result
+    end
+
     def serialize_context(context)
-      result = context.to_h.to_h { |key, item| [key.to_s, serialize(item)] }
+      result = {}
+      context.each { |key, item| result[key.to_s] = serialize(item) }
       result.key?(TAG) ? { TAG => "context", "value" => result } : result
     end
 
@@ -102,7 +112,7 @@ module FEEL
       type = data[TAG]
       text = data["value"]
       value = case type
-      when "context" then return data["value"].to_h { |key, item| [key.to_s, restore(item)] }
+      when "context" then return restore_context(data["value"])
       when "range" then return restore_range(data)
       when "number" then Builtins::ConversionFormat.parse_number(text)
       when "date" then Temporal.parse_date(text)
@@ -118,7 +128,7 @@ module FEEL
 
     def restore_time(text, zone)
       time = Temporal.parse_time(text)
-      zone && time.is_a?(ZonedTime) ? ZonedTime.new(time.local_time, time.offset, zone) : time
+      zone && time.is_a?(ZonedTime) ? ZonedTime.new(time.local_time, time.offset, zone.dup) : time
     end
 
     def restore_date_time(text, offset)

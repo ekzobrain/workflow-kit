@@ -11,10 +11,10 @@ module FEEL
 
   # Reopen the Treetop-generated Parser class to add convenience methods
   class Parser
-    # Treetop parsers keep the parsing state in the instance, so each thread
-    # uses its own parser.
+    # Treetop keeps the full memo table and input on the parser. A thread-local
+    # parser would pin the last grammar tree for the lifetime of an idle worker.
     def self.instance
-      Thread.current[:feel_parser] ||= new
+      new
     end
 
     def self.parse(expression, root: nil)

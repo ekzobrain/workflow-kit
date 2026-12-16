@@ -251,8 +251,8 @@ module FEEL
     # function. Only resolve a missing name this way for a parameter that
     # the callee invokes. An ordinary argument still reads data.
     def argument_value(expression, context, fn, parameter)
-      if fn.is_a?(Function) && expression.is_a?(QualifiedName) && expression.tail.empty?
-        name = expression.head.eval
+      if fn.is_a?(Function) && expression.is_a?(QualifiedName) && expression.simple?
+        name = expression.path.first
         unless context.key?(name)
           reference = RootScope.function(name)
           return reference if reference && fn.calls_parameter?(parameter)
@@ -500,7 +500,7 @@ module FEEL
     end
 
     def matches(input, context)
-      if expr.contains_input_placeholder?
+      if contains_input_placeholder?
         result = expr.eval(context.merge("?" => input))
         result == true || result == false ? result : boolean_expected(result)
       elsif expr.is_a?(BooleanLiteral)
@@ -598,7 +598,11 @@ module FEEL
     end
 
     def parameter_names
-      formal_parameters.empty? ? [] : formal_parameters.names
+      parameters.map { |parameter| parameter[:name] }
+    end
+
+    def parameters
+      @parameters ||= formal_parameters.empty? ? [] : formal_parameters.to_ast
     end
   end
 
@@ -885,9 +889,13 @@ module FEEL
   # 25. exponentiation = expression, "**", expression ;
   #
   class Exponentiation < Node
+    def exponents
+      @exponents ||= tail.elements.map(&:operand)
+    end
+
     def eval(context = {})
-      tail.elements.inject(head.eval(context)) do |base, element|
-        exponent = element.operand.eval(context)
+      exponents.inject(head.eval(context)) do |base, operand|
+        exponent = operand.eval(context)
         return arithmetic_failure("**", base, exponent) unless Numbers.number?(base) && Numbers.number?(exponent)
 
         base**exponent
@@ -927,6 +935,8 @@ module FEEL
   # to, e.g. `a[1].b` rather than `.b`.
   module PostfixOperation
     def diagnostic_interval
+      return @diagnostic_interval if defined?(@diagnostic_interval)
+
       postfix = parent
       postfix = postfix.parent until postfix.nil? || postfix.is_a?(PostfixExpression)
       postfix ? (postfix.interval.begin...interval.end) : interval
@@ -1062,7 +1072,7 @@ module FEEL
       registered = RootScope.function(name)
       return registered if registered
 
-      return nil unless fn_name.is_a?(QualifiedName) && !fn_name.tail.empty?
+      return nil unless fn_name.is_a?(QualifiedName) && !fn_name.simple?
       fn_name.resolve(context, report: false)
     end
   end
@@ -1113,6 +1123,10 @@ module FEEL
   # 20. qualified name = name , { "." , name } ;
   #
   class QualifiedName < Node
+    def simple?
+      path_keys.empty?
+    end
+
     def eval(context = {})
       resolve(context)
     end
@@ -1291,7 +1305,7 @@ module FEEL
   #
   class ContextLiteral < Node
     def eval(context = {})
-      return {} unless respond_to?(:head)
+      return {} if entries.empty?
 
       result = {}
       scope = Scope.new(context, {})
@@ -1320,7 +1334,7 @@ module FEEL
   #
   class ContextEntry < Node
     def key_value
-      key.eval
+      defined?(@key_value) ? @key_value : key.eval
     end
   end
 

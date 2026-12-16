@@ -171,8 +171,10 @@ module FEEL
       it "should give the same results as the interpreter" do
         EXPRESSIONS.each do |text|
           tree = FEEL.compile(text).tree
+          original = Parser.new.parse(text)
+          _(tree.to_ast).must_equal original.to_ast, text
           context = RootScope.build(VARIABLES)
-          interpreted = Numbers.normalize(tree.eval(context))
+          interpreted = Numbers.normalize(original.eval(context))
           compiled = Numbers.normalize(tree.compiled.call(context))
           if interpreted.nil?
             _(compiled).must_be_nil "compiled #{text}"
@@ -187,7 +189,7 @@ module FEEL
         ["missing", "person.missing", "person.address.zip", "missing(1)"].each do |text|
           tree = FEEL.compile(text).tree
           context = RootScope.build(VARIABLES)
-          interpreted = assert_raises(EvaluationError) { tree.eval(context) }
+          interpreted = assert_raises(EvaluationError) { Parser.new.parse(text).eval(context) }
           compiled = assert_raises(EvaluationError) { tree.compiled.call(context) }
           _(compiled.message).must_equal interpreted.message
         end
@@ -199,9 +201,11 @@ module FEEL
           tree = FEEL.compile_test(text).tree
           next if tree.nil?
 
+          original = Parser.new.parse(text, root: :unary_tests)
+          _(tree.to_ast).must_equal original.to_ast, text
           [nil, 1, 3, 5, 7, 200, "A", "C", true].each do |input|
             context = RootScope.build(VARIABLES)
-            expected = tree.matches(input, context)
+            expected = original.matches(input, context)
             actual = tree.compiled_test.call(input, context)
             expected.nil? ? _(actual).must_be_nil("#{text} with #{input.inspect}") : _(actual).must_equal(expected, "#{text} with #{input.inspect}")
           end
