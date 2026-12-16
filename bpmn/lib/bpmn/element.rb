@@ -68,6 +68,16 @@ module BPMN
   end
 
   class Message < Element
+    def compile_expressions(mode = :both)
+      super
+      validate_name! unless mode == :runtime
+    end
+
+    # The host evaluates a dynamic name in the scope of the sending or waiting
+    # execution. Keep the original text for message routing.
+    def validate_name!
+      Expression.validate!(name, element: self, attribute: "bpmn:message name")
+    end
   end
 
   class Signal < Element

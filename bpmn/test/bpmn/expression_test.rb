@@ -7,12 +7,12 @@ module BPMN
     # A process: Start -> Script -> (gateway) -> End, with its expressions
     # replaceable to test the validation.
     def process_xml(condition: "=total &gt; 10", script: "=total * 2", result_variable: "doubled",
-                    input_source: "=total", loop_collection: "=items", assignee: "=owner",
-                    correlation_key: "=order_id", sub_process_script: "=1")
+      input_source: "=total", loop_collection: "=items", assignee: "=owner",
+      correlation_key: "=order_id", message_name: "order", sub_process_script: "=1")
       <<~XML
         <?xml version="1.0" encoding="UTF-8"?>
         <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:zeebe="http://camunda.org/schema/zeebe/1.0" id="Definitions" targetNamespace="http://bpmn.io/schema/bpmn">
-          <bpmn:message id="Message" name="order">
+          <bpmn:message id="Message" name="#{message_name}">
             <bpmn:extensionElements><zeebe:subscription correlationKey="#{correlation_key}" /></bpmn:extensionElements>
           </bpmn:message>
           <bpmn:process id="Expressions" isExecutable="true">
@@ -73,8 +73,27 @@ module BPMN
         _(load_error(loop_collection: "=items[").message).must_match(/zeebe:loopCharacteristics inputCollection of element "Review"/)
         _(load_error(assignee: "=owner +").message).must_match(/zeebe:assignmentDefinition assignee of element "Review"/)
         _(load_error(correlation_key: "=order_id +").message).must_match(/zeebe:subscription correlationKey of element "Message"/)
+        _(load_error(message_name: "=prefix +").message).must_match(/bpmn:message name of element "Message"/)
         _(load_error(sub_process_script: "=1 +").message).must_match(/zeebe:script expression of element "SubScript"/)
         _(load_error(condition: "=").message).must_match(/conditionExpression/)
+      end
+
+      it "validates dynamic message names without retaining FEEL expressions or trees at publication" do
+        FEEL.clear_expression_cache
+        Definitions.from_xml(process_xml(message_name: "=order.event"), mode: :validate)
+        error = assert_raises(BPMN::SyntaxError) do
+          Definitions.from_xml(process_xml(message_name: "=order +"), mode: :validate)
+        end
+        _(error.element_id).must_equal "Message"
+        _(error.attribute).must_equal "bpmn:message name"
+        _(error.expression).must_equal "=order +"
+        _(FEEL.expression_cache.size).must_equal 0
+        _(FEEL.tree_cache.size).must_equal 0
+      end
+
+      it "keeps the original message name when loading a previously published model at runtime" do
+        definitions = Definitions.from_xml(process_xml(message_name: "=order +"), mode: :runtime)
+        _(definitions.messages.first.name).must_equal "=order +"
       end
 
       it "should accept static values" do
