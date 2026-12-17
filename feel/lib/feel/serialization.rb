@@ -28,8 +28,9 @@ module FEEL
     module_function
 
     # A JSON-compatible structure of the value with ISO 8601 temporal values.
+    # Conversion normalizes numbers and temporal values as it visits each leaf.
     def as_json(value)
-      Builtins::ConversionFormat.to_json_value(Numbers.normalize(value))
+      Builtins::ConversionFormat.to_json_value(value)
     end
 
     # A JSON-compatible structure of the value that keeps the FEEL types.

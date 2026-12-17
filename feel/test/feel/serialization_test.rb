@@ -123,6 +123,19 @@ module FEEL
     end
 
     describe :as_json do
+      it "converts nested raw numbers, contexts and date-times in one traversal" do
+        decimal = BigDecimal("0.1234567890123456789")
+        input = {
+          n: [BigDecimal("2.0"), Rational(1, 2), decimal, Float::NAN, Float::INFINITY],
+          at: DateTime.new(2020, 1, 1, 10, 30, 0, "+02:00"),
+        }
+        result = FEEL.as_json(input)
+        _(result).must_equal({ "n" => [2, 0.5, decimal, nil, nil], "at" => "2020-01-01T10:30:00+02:00" })
+        _(result["n"].map(&:class)).must_equal [Integer, Float, BigDecimal, NilClass, NilClass]
+        result["n"].clear
+        _(input[:n].length).must_equal 5
+      end
+
       it "should give ISO 8601 strings for temporal values" do
         value = FEEL.evaluate('{d: date("2020-01-01"), t: time("10:30:00"), o: date and time("2020-01-01T10:30:00+02:00"), ' \
                               'z: date and time("2020-07-01T10:30:00@Europe/Berlin"), p: duration("P1Y2M"), s: duration("PT90M"), n: 1.5}')

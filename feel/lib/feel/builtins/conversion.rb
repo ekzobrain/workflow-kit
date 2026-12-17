@@ -51,7 +51,10 @@ module FEEL
         when BigDecimal, Rational then Numbers.normalize(value)
         when Float then value.finite? ? value : nil
         when Array then value.map { |item| to_json_value(item) }
-        when Hash, Scope then context_entries(value).to_h { |k, v| [k, to_json_value(v)] }
+        when Hash, Scope
+          result = {}
+          value.each { |key, item| result[key.to_s] = to_json_value(item) }
+          result
         when FEEL::Range then value.to_feel_string { |endpoint| to_feel_string(endpoint, nested: true) }
         when ->(v) { Temporal.temporal?(v) } then Temporal.format_iso(value)
         when Function, Proc, Method then format_function(value)

@@ -27,6 +27,25 @@ module FEEL
     }.freeze
     OPERANDS.each { |type, fields| type.attr_reader(*fields) }
 
+    # A complete JSON object or list needs only a root and a constant. Older
+    # JSON parsers can silently discard duplicate keys. FEEL diagnoses them
+    # at evaluation time. Escapes can differ (notably \/) and a negative
+    # number must retain its arithmetic negation node in the public AST.
+    def self.json_root(text)
+      return unless text.start_with?("{", "[") && text.end_with?("}", "]")
+      return if JSON::VERSION.to_i < 3 || text.include?("\\") || text.match?(/[\[,:]\s*-/)
+      return if text.start_with?("{") && !text.match?(/\A\{\s*["}]/)
+
+      value = JSON.parse(text, allow_duplicate_key: false, allow_comments: false, decimal_class: BigDecimal, freeze: true)
+      root = Root.new(text, 0...text.length)
+      root.instance_variable_set(:@expr, Constant.new(root, value))
+      root
+    rescue JSON::ParserError
+      # Variables, ranges, comments and invalid expressions all belong to
+      # the grammar, which also supplies the usual FEEL syntax errors.
+      nil
+    end
+
     def to_runtime
       self.class.new(input, interval).load_operands(self)
     end
@@ -138,8 +157,15 @@ module FEEL
         @value = value.freeze
       end
 
-      def eval(_context = {})
+      def eval(_context = nil)
         copy(@value)
+      end
+
+      # Only a whole expression can be normalized up front. A literal inside
+      # a calculation must retain exact decimal operands until evaluation.
+      def prepare_result
+        @value = normalized(@value)
+        self
       end
 
       def to_ast
@@ -157,6 +183,15 @@ module FEEL
         when true, false then { type: "boolean", value: value }
         when nil then { type: "null" }
         when Numeric then { type: "number", value: Numbers.normalize(value) }
+        end
+      end
+
+      def normalized(value)
+        case value
+        when Hash then value.transform_values { |v| normalized(v) }.freeze
+        when Array then value.map { |v| normalized(v) }.freeze
+        when BigDecimal then Numbers.normalize(value)
+        else value
         end
       end
 

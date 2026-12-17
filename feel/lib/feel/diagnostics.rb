@@ -67,11 +67,15 @@ module FEEL
 
     OPTIONS = %i[strict warnings].freeze
 
+    def validate_options(options)
+      unknown = options.keys - OPTIONS
+      raise ArgumentError, "unknown option#{"s" if unknown.size > 1}: #{unknown.join(", ")}" unless unknown.empty?
+    end
+
     # Runs an evaluation with its own options (`strict:`, `warnings:`).
     def evaluating(options)
       options ||= {}
-      unknown = options.keys - OPTIONS
-      raise ArgumentError, "unknown option#{"s" if unknown.size > 1}: #{unknown.join(", ")}" unless unknown.empty?
+      validate_options(options)
 
       strict = options[:strict]
       previous = Thread.current[KEY]

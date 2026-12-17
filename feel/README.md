@@ -250,6 +250,8 @@ Parsed trees are also shared by all the `FEEL::LiteralExpression` / `FEEL::Unary
 
 The cache keeps a compact tree of operands and source spans for evaluation and diagnostics. Temporary grammar nodes and the parser's memo table can be collected once parsing finishes. Lists and contexts containing only literal data are stored as values. Each evaluation gets independent containers and mutable strings. References, function calls and duplicate keys still follow the normal evaluation order and diagnostic rules. Use `FEEL::AST.from_text` for the public tree format.
 
+With json 3, plain JSON objects and arrays can skip the grammar. Expressions with escapes, duplicate keys or negative numbers go through the FEEL parser to preserve their meaning and diagnostics. A constant at the root needs no variable scope or compiled closures. FEEL normalizes its numbers once when building the cache entry.
+
 A compiled expression doesn't depend on the variables. Names with whitespace or operators (e.g. `` `first name` ``, `` `a+b` ``) must be escaped with backticks, so `a+b` always means an addition, whatever the context contains.
 
 A bare name reads a variable. For example, `log` evaluates to null when no variable has that name.

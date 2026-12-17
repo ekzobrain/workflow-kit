@@ -16,7 +16,11 @@ module FEEL
     # The parsed tree, shared with the expressions of the same text (see
     # FEEL.tree_cache).
     def tree
-      @tree ||= FEEL.tree_cache.fetch(text) { Parser.parse(text).to_runtime }
+      @tree ||= FEEL.tree_cache.fetch(text) do
+        root = RuntimeTree.json_root(text) || Parser.parse(text).to_runtime
+        constant(root)&.prepare_result
+        root
+      end
     end
 
     # Parses the expression and compiles it into closures now rather than on
@@ -24,9 +28,14 @@ module FEEL
     def compile!
       raise SyntaxError, "Expression is not valid: #{text.inspect}" if text.nil? || text.empty?
 
-      tree.compiled
+      tree.compiled unless constant
       self
     end
+
+    def constant(root = tree)
+      root.expr if root.is_a?(Root) && root.expr.is_a?(RuntimeTree::Constant)
+    end
+    private :constant
 
     def valid?
       return @valid if defined?(@valid)
@@ -42,6 +51,11 @@ module FEEL
     # keywords: `evaluate(a: 1, b: 2)`), and the options `strict:` and
     # `warnings:` as in FEEL.evaluate: `evaluate({ a: 1 }, strict: true)`.
     def evaluate(variables = {}, options = nil)
+      if (literal = constant)
+        Diagnostics.validate_options(options) if options
+        return literal.eval
+      end
+
       if options.nil? && (!Diagnostics.enabled || Thread.current[Diagnostics::KEY].nil?)
         return Numbers.normalize(tree.compiled.call(RootScope.build(variables)))
       end
